@@ -1,0 +1,48 @@
+# Deployment: "bu image'dan 1 kopya hep ayakta olsun". Pod ölürse yenisini açar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  labels: { app: notification-service }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: notification-service }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # yeni pod hazır olmadan eskisini kapatma
+  template:
+    metadata:
+      labels: { app: notification-service }
+    spec:
+      containers:
+        - name: app
+          image: image-registry.openshift-image-registry.svc:5000/task-manager/notification-service:latest
+          ports: [{ containerPort: 8081 }]
+          envFrom:
+            - configMapRef: { name: app-config }
+            - secretRef: { name: app-db }
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres-rw:5432/notifications" }
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }   # scheduler yer ayırırken buna bakar
+            limits: { memory: 512Mi }                # aşarsa pod OOMKilled olur
+          startupProbe:      # açılana kadar diğer kontrolleri beklet
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:     # başarısızsa pod'u YENİDEN BAŞLAT
+            httpGet: { path: /actuator/health/liveness, port: 8081 }
+          readinessProbe:    # başarısızsa pod'a TRAFİK GÖNDERME
+            httpGet: { path: /actuator/health/readiness, port: 8081 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+# Service: küme içi load balancer. Pod'ların IP'si değişir, bu isim değişmez.
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+spec:
+  selector: { app: notification-service }
+  ports: [{ port: 8081 }]

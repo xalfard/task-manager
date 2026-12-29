@@ -1,0 +1,18 @@
+# Ortama göre değişen her şey burada. Image test ve canlıda aynı kalır.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+data:
+  KAFKA_SERVERS: kafka-kafka-bootstrap:9092
+  NOTIFICATION_URL: http://notification-service:8081
+---
+# DİKKAT: Secret şifreli değildir, sadece base64'tür. Gerçek parola git'e girmez.
+# Canlıda Vault / External Secrets gibi bir kaynaktan gelir.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: app-db
+stringData:
+  DB_USER: app
+  DB_PASSWORD: DEGISTIR

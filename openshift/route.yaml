@@ -1,0 +1,12 @@
+# Route: dış dünyadan küme içine giriş (OpenShift'e özgü, düz Kubernetes'te karşılığı Ingress).
+# Compose'daki nginx'in işini burada OpenShift'in router'ı (HAProxy) yapar.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: task-manager
+spec:
+  to: { kind: Service, name: task-manager }
+  port: { targetPort: 8080 }
+  tls:
+    termination: edge                       # HTTPS router'da biter
+    insecureEdgeTerminationPolicy: Redirect

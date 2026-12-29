@@ -1,0 +1,61 @@
+# Deployment: "bu image'dan 2 kopya hep ayakta olsun". Pod ölürse yenisini açar.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-manager
+  labels: { app: task-manager }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: task-manager }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }   # yeni pod hazır olmadan eskisini kapatma
+  template:
+    metadata:
+      labels: { app: task-manager }
+    spec:
+      containers:
+        - name: app
+          image: image-registry.openshift-image-registry.svc:5000/task-manager/task-manager:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: app-config }
+            - secretRef: { name: app-db }
+          env:
+            - { name: DB_URL, value: "jdbc:postgresql://postgres-rw:5432/tasks" }
+          resources:
+            requests: { cpu: 200m, memory: 384Mi }   # scheduler yer ayırırken buna bakar
+            limits: { memory: 512Mi }                # aşarsa pod OOMKilled olur
+          startupProbe:      # açılana kadar diğer kontrolleri beklet
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:     # başarısızsa pod'u YENİDEN BAŞLAT
+            httpGet: { path: /actuator/health/liveness, port: 8080 }
+          readinessProbe:    # başarısızsa pod'a TRAFİK GÖNDERME
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+---
+# Service: küme içi load balancer. Pod'ların IP'si değişir, bu isim değişmez.
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-manager
+spec:
+  selector: { app: task-manager }
+  ports: [{ port: 8080 }]
+---
+# HPA: CPU ortalaması %70'i geçerse kopya sayısını artırır.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: task-manager
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: task-manager }
+  minReplicas: 2
+  maxReplicas: 5   # 5 pod x 10 bağlantı = PostgreSQL'e 50 bağlantı. max_connections'ı aşma.
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
